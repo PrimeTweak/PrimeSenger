@@ -1,4 +1,4 @@
-# fleXD 6.1.0 needs the iOS 26 SDK. Xcode carries it, but Theos only looks
+# fleXD needs the iOS 26 SDK. Xcode carries it, but Theos only looks
 # in its own sdks directory, so it is linked there from this file, which
 # always travels with the sources.
 SDK_LINK := $(shell \
@@ -23,7 +23,7 @@ TWEAK_NAME = PrimeSenger
 
 # fleXD is fetched here, next to the sources, and pinned by tag so a build
 # that worked keeps working.
-FLEX_TAG = 6.1.0
+FLEX_TAG = 6.3.1
 FLEX_ROOT = vendor/FLEX/Classes
 FLEX_FETCH := $(shell test -d $(FLEX_ROOT) || git clone --quiet --depth 1 \
                 --branch $(FLEX_TAG) https://github.com/TimOliver/fleXD.git \
