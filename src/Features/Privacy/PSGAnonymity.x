@@ -1,0 +1,176 @@
+// Read receipts, story views and the typing dots, stopped where Messenger sends
+// them.
+
+#import "PRMPrefs.h"
+#import "PRMDebug.h"
+#import "PSGReadReceipts.h"
+#import "PSGRuntime.h"
+#import <objc/message.h>
+
+#pragma mark - Read receipts
+
+%hook MSGMessageListViewController
+
+- (void)_notifyObserversDidSetAsRead:(BOOL)read {
+    [PRMDebug noteHook:@"read receipt"];
+    // The eye lets one through, asked for by hand.
+    BOOL byHand = read && [PRMPrefs isEnabled:PRMKeyReadAnonymously] && [PSGReadReceipts consumeGate];
+    if (read && !byHand && PRMActs(PRMKeyReadAnonymously, @"read receipt")) return;
+    %orig;
+}
+
+// Messenger keeps a flag that turns receipts off for one chat. It is raised as
+// the chat opens; with the option off, it keeps the value Messenger gave it.
+- (void)viewDidLoad {
+    %orig;
+    BOOL wanted = [PRMPrefs isEnabled:PRMKeyReadAnonymously];
+    [PSGReadReceipts setLiveController:wanted ? self : nil];
+    if (wanted) [PSGReadReceipts setFlag:YES on:self];
+}
+
+%end
+
+// A chat first shown as a preview has its receipts turned off. Messenger turns
+// them on again as it opens, and sends one right then; told beforehand that they
+// are on, it has nothing to send.
+static void PSGSettlePreviewReceipt(id intent) {
+    id options = PSGIvar(PSGValue(intent, @selector(threadViewController)), "_viewOptions");
+    SEL read = @selector(disableReadReceipts);
+    SEL write = @selector(setDisableReadReceipts:);
+    if (![options respondsToSelector:read] || ![options respondsToSelector:write]) return;
+    if (!((BOOL (*)(id, SEL))objc_msgSend)(options, read)) return;
+    if (!PRMActs(PRMKeyReadAnonymously, @"receipt on show")) return;
+    ((void (*)(id, SEL, BOOL))objc_msgSend)(options, write, NO);
+}
+
+%hook MSGThreadViewUserScopedPlugin
+
+- (void)MSGThreadViewControllerProvider_MSGShowThreadViewControllerInstance:(id)intent {
+    [PRMDebug noteHook:@"receipt on show"];
+    PSGSettlePreviewReceipt(intent);
+    %orig;
+}
+
+%end
+
+#pragma mark - Story views
+
+static BOOL PSGHidesStoryView(void) {
+    [PRMDebug noteHook:@"story seen"];
+    return PRMActs(PRMKeyStoriesAnonymously, @"story seen");
+}
+
+// Messenger also keeps the stories it could not report yet and tries again
+// later, so what fills that list is refused along with what sends it.
+%hook MSGStoryBucketsDataManager
+
+- (void)markStoriesAsSeen:(id)stories
+                 bucketID:(id)bucketID
+          isStoryPeekView:(BOOL)peek
+               completion:(id)completion {
+    if (!PSGHidesStoryView()) %orig;
+}
+
+- (void)markStoriesAsSeenWithoutLoggingPersistExposure:(id)stories
+                                              bucketID:(id)bucketID
+                                       isStoryPeekView:(BOOL)peek
+                                            completion:(id)completion {
+    if (!PSGHidesStoryView()) %orig;
+}
+
+- (void)markStoriesAsSeenLocallyAndRetry:(id)stories bucketID:(id)bucketID isStoryPeekView:(BOOL)peek {
+    if (!PSGHidesStoryView()) %orig;
+}
+
+- (void)recordPendingSeenStoryIDs:(id)stories bucketID:(id)bucketID isStoryPeekView:(BOOL)peek {
+    if (!PSGHidesStoryView()) %orig;
+}
+
+// What was already on that list leaves here.
+- (void)_sendMarkStoriesAsSeen:(id)stories
+                      bucketID:(id)bucketID
+               isStoryPeekView:(BOOL)peek
+              idempotenceToken:(id)token
+                   isQueueSend:(BOOL)queued
+                    completion:(id)completion {
+    if (!PSGHidesStoryView()) %orig;
+}
+
+- (void)markTabViewTimeAndClearBadgeCount {
+    [PRMDebug noteHook:@"stories badge"];
+    if (!PRMActs(PRMKeyStoriesAnonymously, @"stories badge")) %orig;
+}
+
+%end
+
+// Quicksnaps report who opened them another way. Messenger has a setting of its
+// own that stops it before anything is stored or sent.
+%hook _TtC18MSGQuicksnapGating18MSGQuicksnapGating
+
++ (BOOL)isMarkSeenDisabledForDebugWithMailbox:(id)mailbox {
+    BOOL original = %orig;
+    [PRMDebug noteHook:@"quicksnap seen"];
+    return original || PRMActs(PRMKeyStoriesAnonymously, @"quicksnap seen");
+}
+
+%end
+
+#pragma mark - The typing dots
+
+// Every chat announces typing here, encrypted or not.
+%hook MSGTypingIndicatorSender
+
++ (void)sendTypingIndicatorWithMailbox:(id)mailbox threadViewContext:(id)context isTyping:(BOOL)typing {
+    [PRMDebug noteHook:@"typing"];
+    BOOL kept = typing ? PRMActs(PRMKeyHideTypingIndicator, @"typing")
+                       : [PRMPrefs isEnabled:PRMKeyHideTypingIndicator];
+    if (!kept && ![PSGReadReceipts holdsEverything]) %orig;
+}
+
+%end
+
+#pragma mark - What a reply marks as read
+
+// Only Until reply lets an answer mark its chat as read by itself.
+static BOOL PSGMarkReadAllowed(BOOL requested) {
+    if (!requested || [PRMPrefs isEnabled:PRMKeyReadOnReply]) return requested;
+    return !PRMActs(PRMKeyReadAnonymously, @"send mark read");
+}
+
+%hook MSGSendMessageTextOptionalInputBuilder
+
+- (id)withMarkRead:(BOOL)markRead {
+    [PRMDebug noteHook:@"send mark read"];
+    BOOL allowed = PSGMarkReadAllowed(markRead);
+    return %orig(allowed);
+}
+
+%end
+
+%hook MSGSendMessageStickerOptionalInputBuilder
+
+- (id)withMarkRead:(BOOL)markRead {
+    [PRMDebug noteHook:@"send mark read"];
+    BOOL allowed = PSGMarkReadAllowed(markRead);
+    return %orig(allowed);
+}
+
+%end
+
+#pragma mark - The settings encrypted chats go by
+
+%hook MPESettings
+
+- (BOOL)_isReadReceiptsDisabledFromPersistentStorage {
+    BOOL original = %orig;
+    [PRMDebug noteHook:@"mpe read receipts"];
+    return original || PRMActs(PRMKeyReadAnonymously, @"mpe read receipts");
+}
+
+- (BOOL)_isTypingIndicatorsDisabledFromPersistentStorage {
+    BOOL original = %orig;
+    [PRMDebug noteHook:@"mpe typing"];
+    return original || PRMActs(PRMKeyHideTypingIndicator, @"mpe typing");
+}
+
+%end
