@@ -113,9 +113,10 @@ PrimeSenger adds the switches Messenger never had, inside Messenger's own settin
 <tbody><tr><td><b>Data</b></td><td>Nothing is collected and no server is contacted. Your settings stay on your phone.</td></tr></tbody>
 <tbody><tr><td><b>Files</b></td><td>IPA to sideload, rootless and rootful .deb</td></tr></tbody>
 <tbody><tr><td><b>Download</b></td><td><a href="../../releases">Releases</a></td></tr></tbody>
-<tbody><tr><td><b>License</b></td><td>Proprietary, all rights reserved. See <code>LICENSE</code>.</td></tr></tbody>
+<tbody><tr><td><b>License</b></td><td>Proprietary, free for personal use. See <code>LICENSE</code> and <code>THIRD_PARTY.md</code>.</td></tr></tbody>
 </table>
 
 ## Credits
 
 - [**fleXD**](https://github.com/TimOliver/fleXD) by TimOliver — the FLEX explorer.
+- [**Framework7 Icons**](https://github.com/framework7io/framework7-icons) — the icons of this page.
