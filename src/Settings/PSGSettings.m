@@ -34,6 +34,10 @@ static const CGFloat kInfoSize       = 22.0;
 static const CGFloat kInfoGlyphSize  = 20.0;
 static const CGFloat kLinkHeight     = 44.0;
 
+// The room above and below the name and version, as in the other Prime tweaks.
+static const CGFloat kNameGap        = 8.0;
+static const CGFloat kNameBottom     = 24.0;
+
 // The cross Messenger closes its own sheets with: its width, the thickness of its
 // lines and its distance from the edge of the screen.
 static const CGFloat kCrossSize      = 44.0 / 3.0;
@@ -420,11 +424,16 @@ typedef NS_ENUM(NSInteger, PSGRowKind) {
 }
 
 - (void)installFooter {
-    UILabel *footer = [[UILabel alloc] initWithFrame:CGRectMake(0.0, 0.0, 0.0, 72.0)];
-    footer.text = @"PrimeSenger " PRIMESENGER_VERSION;
-    footer.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
-    footer.textColor = [UIColor tertiaryLabelColor];
-    footer.textAlignment = NSTextAlignmentCenter;
+    UILabel *name = [[UILabel alloc] initWithFrame:CGRectZero];
+    name.text = @"PrimeSenger " PRIMESENGER_VERSION;
+    name.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
+    name.textColor = [UIColor tertiaryLabelColor];
+    name.textAlignment = NSTextAlignmentCenter;
+    CGFloat height = ceil(name.font.lineHeight);
+    name.frame = CGRectMake(0.0, kNameGap, 0.0, height);
+    name.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    UIView *footer = [[UIView alloc] initWithFrame:CGRectMake(0.0, 0.0, 0.0, kNameGap + height + kNameBottom)];
+    [footer addSubview:name];
     self.tableView.tableFooterView = footer;
 }
 
