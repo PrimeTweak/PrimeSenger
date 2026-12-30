@@ -32,12 +32,16 @@ typedef NS_ENUM(NSInteger, PSGVerdict) {
 @property (nonatomic, copy) NSString *detail;
 // What was seen, for the copied report.
 @property (nonatomic, copy) NSString *evidence;
+// How many of the places where the option acts were seen, and the names of the
+// others. Nil for an option that acts in one place.
+@property (nonatomic, copy) NSString *paths;
+@property (nonatomic) NSUInteger pathsSeen;
 @end
 
 FOUNDATION_EXPORT NSArray<PSGCheckResult *> *PSGCheckResults(void);
 FOUNDATION_EXPORT NSUInteger PSGCheckCount(NSArray<PSGCheckResult *> *results, PSGVerdict verdict);
 
-// The options without a proof that a screen can bring.
+// The options and the paths without a proof that a screen can bring.
 FOUNDATION_EXPORT NSArray<NSString *> *PSGCheckOwed(NSString *screen);
 
 // Drops the proofs of the options whose code changed since they were recorded.

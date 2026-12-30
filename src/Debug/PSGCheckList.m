@@ -41,13 +41,32 @@ static NSDictionary *PSGByUse(NSString *how) {
     return @{@"use": how};
 }
 
-// The files hold the option's code, the proofs are the names it records under, and
-// done says what they mean. PSGIsPresent below reads the needs.
+// One place where an option acts, with the names it records under there. The report
+// counts the places Messenger came through and names the others.
+static NSDictionary *PSGPath(NSString *name, NSArray<NSString *> *proofs) {
+    return @{@"name": name, @"proofs": proofs};
+}
+
+// A place that one of the check's screens always brings.
+static NSDictionary *PSGPathOn(NSString *screen, NSString *name, NSArray<NSString *> *proofs) {
+    return @{@"name": name, @"proofs": proofs, @"screen": screen};
+}
+
+// For an option that acts in one place, which needs no name.
+static NSArray<NSDictionary *> *PSGOnePath(NSArray<NSString *> *proofs) {
+    return @[PSGPath(@"", proofs)];
+}
+
+// The files hold the option's code, the paths are where it acts, and done says what
+// its proofs mean. PSGIsPresent below reads the needs.
 static NSDictionary *PSGOption(NSString *section, NSString *title, NSString *key,
-                               NSArray<NSString *> *files, NSArray<NSString *> *proofs, NSString *done,
+                               NSArray<NSString *> *files, NSArray<NSDictionary *> *paths, NSString *done,
                                NSDictionary *seen, NSArray<NSArray<NSString *> *> *needs) {
+    NSMutableArray<NSString *> *proofs = [NSMutableArray array];
+    for (NSDictionary *path in paths) [proofs addObjectsFromArray:path[@"proofs"]];
     NSMutableDictionary *option = [@{@"section": section, @"title": title, @"key": key, @"files": files,
-                                     @"proofs": proofs, @"done": done, @"needs": needs} mutableCopy];
+                                     @"paths": paths, @"proofs": proofs, @"done": done,
+                                     @"needs": needs} mutableCopy];
     [option addEntriesFromDictionary:seen];
     return option;
 }
@@ -85,8 +104,11 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
             PSGOption(@"Privacy", @"Read anonymously", PRMKeyReadAnonymously,
                 @[@"PSGAnonymity.x", @"PSGReadReceipts.m", @"PSGReceiptGate.x", @"PSGSeenGates.m",
                   @"PSGThreadBar.x", @"PSGRebind.m"],
-                @[@"read receipt", @"receipt on show", @"receipt stopped", @"send mark read",
-                  @"read on reply", @"read on reaction"],
+                @[PSGPath(@"opening a chat", @[@"read receipt", @"receipt on show"]),
+                  PSGPath(@"receipt sent", @[@"receipt stopped"]),
+                  PSGPath(@"message sent", @[@"send mark read"]),
+                  PSGPath(@"reply", @[@"read on reply"]),
+                  PSGPath(@"reaction", @[@"read on reaction"])],
                 @"Held back a read receipt %@",
                 PSGByUse(@"open a chat with unread messages"),
                 @[@[@"MSGMessageListViewController", @"_notifyObserversDidSetAsRead:", @"m"],
@@ -115,7 +137,8 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[@"LightSpeedCore", @"MBAMailboxGetSync", @"f"]]),
             PSGOption(@"Privacy", @"Hide typing indicator", PRMKeyHideTypingIndicator,
                 @[@"PSGAnonymity.x", @"PSGQuickReply.x"],
-                @[@"typing", @"typing quick reply"],
+                @[PSGPath(@"chat", @[@"typing"]),
+                  PSGPath(@"quick reply", @[@"typing quick reply"])],
                 @"Kept the typing dots back %@",
                 PSGByUse(@"type in a chat, then erase it"),
                 @[@[@"MSGTypingIndicatorSender",
@@ -125,7 +148,9 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[quickReply, @"isTyping", @"i"], @[quickReply, @"textField", @"i"]]),
             PSGOption(@"Privacy", @"Watch stories anonymously", PRMKeyStoriesAnonymously,
                 @[@"PSGAnonymity.x", @"PSGSeenGates.m", @"PSGRebind.m"],
-                @[@"story seen", @"story seen mailbox", @"quicksnap seen"],
+                @[PSGPath(@"story", @[@"story seen"]),
+                  PSGPath(@"story through the mailbox", @[@"story seen mailbox"]),
+                  PSGPath(@"Quicksnap", @[@"quicksnap seen"])],
                 @"Stopped a story view %@",
                 PSGByUse(@"watch a story"),
                 [PSGGates(@"MSGStoryBucketsDataManager", @[
@@ -141,9 +166,13 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[@"LightSpeedCore", @"MBISessionedNotificationCenterRegisterSingleUseObserver", @"f"]]]),
             PSGOption(@"Privacy", @"Block screenshot alerts", PRMKeyBlockScreenshotNotice,
                 @[@"PSGScreenshots.x"],
-                @[@"screenshot encrypted", @"recording encrypted", @"screenshot notice",
-                  @"screenshot chat", @"screenshot photo", @"screenshot viewer",
-                  @"screen capture state"],
+                @[PSGPath(@"chat", @[@"screenshot chat"]),
+                  PSGPath(@"encrypted chat", @[@"screenshot encrypted"]),
+                  PSGPath(@"photo", @[@"screenshot photo"]),
+                  PSGPath(@"viewer", @[@"screenshot viewer"]),
+                  PSGPath(@"disappearing photo", @[@"screenshot notice"]),
+                  PSGPath(@"recording an encrypted chat", @[@"recording encrypted"]),
+                  PSGPath(@"recording a disappearing photo", @[@"screen capture state"])],
                 @"Blocked a screenshot alert %@",
                 PSGByUse(@"take a screenshot in an encrypted chat"),
                 @[@[@"MSGArmadilloThreadMessageImpressionObserver",
@@ -157,7 +186,8 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
 
             PSGOption(@"Chats", @"Mute bell", PRMKeySilencedChats,
                 @[@"PSGThreadBar.x", @"PSGNotifications.x", @"PSGSilence.m"],
-                @[@"silence bell", @"silence"],
+                @[PSGPath(@"bell", @[@"silence bell"]),
+                  PSGPath(@"incoming message", @[@"silence"])],
                 @"Showed the bell or silenced a message %@",
                 PSGByScreen(@[PSGScreenChat], @"No place for the bell in that chat"),
                 @[@[@"LSNotificationHandler",
@@ -178,7 +208,8 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[@"MSGThreadViewNavBarManager", @"updateRightBarButtonItems", @"m"]]),
             PSGOption(@"Chats", @"Confirm before calling", PRMKeyCallConfirmation,
                 @[@"PSGCalls.x", @"PSGRebind.m"],
-                @[@"call button", @"call step"],
+                @[PSGPath(@"call button", @[@"call button"]),
+                  PSGPath(@"call step", @[@"call step"])],
                 @"Asked before a call %@",
                 PSGByUse(@"start a call"),
                 @[@[@"LSRTCCallButton", @"handleButtonTap", @"m"],
@@ -186,7 +217,8 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[@"LSPluginRTC", @"getNextStepForCallIntent:previousStep:", @"l"]]),
             PSGOption(@"Chats", @"Keep keyboard closed", PRMKeyNoAutoKeyboard,
                 @[@"PSGComposer.x"],
-                @[@"auto keyboard", @"restored keyboard"],
+                @[PSGPath(@"opening a chat", @[@"auto keyboard"]),
+                  PSGPath(@"chat with a draft", @[@"restored keyboard"])],
                 @"Kept the keyboard down %@",
                 PSGByScreen(@[PSGScreenChat], @"Messenger did not raise the keyboard by itself"),
                 @[@[@"LSComposerViewController",
@@ -197,7 +229,7 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                     @"m"]]),
             PSGOption(@"Chats", @"Hide quick reaction", PRMKeyHideQuickReaction,
                 @[@"PSGComposer.x"],
-                @[@"quick reaction"],
+                PSGOnePath(@[@"quick reaction"]),
                 @"Swapped the emoji for a send button %@",
                 PSGByScreen(@[PSGScreenChat], @"No quick reaction next to the message field"),
                 @[@[@"LSComposerActionView", @"setAction:animated:", @"m"],
@@ -207,7 +239,9 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[@"LSComposerViewController", @"_resignTextViewFirstResponderIfNeeded", @"m"]]),
             PSGOption(@"Chats", @"Upload in HD", PRMKeyUploadHD,
                 @[@"PSGUploads.x", @"PSGPastedMedia.x", @"PSGRebind.m"],
-                @[@"hd uploads", @"hd preference", @"hd pasted"],
+                @[PSGPath(@"photo picker", @[@"hd uploads"]),
+                  PSGPath(@"HD preference", @[@"hd preference"]),
+                  PSGPath(@"pasted media", @[@"hd pasted"])],
                 @"Turned HD on %@",
                 PSGByScreen(@[PSGScreenPicker], @"HD was already on, or not offered"),
                 @[@[@"LSMediaPickerViewController", @"_hdToggleButton", @"i"],
@@ -219,7 +253,10 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[@"LightSpeedCore", @"MSGMediaWithEditsVideoCreate", @"f"]]),
             PSGOption(@"Chats", @"Hide View once", PRMKeyBlockViewOnceSend,
                 @[@"PSGUploads.x"],
-                @[@"view once button", @"view once picker", @"view once send", @"view once editor"],
+                @[PSGPath(@"button", @[@"view once button"]),
+                  PSGPath(@"new picker", @[@"view once picker"]),
+                  PSGPath(@"sending", @[@"view once send"]),
+                  PSGPath(@"editor", @[@"view once editor"])],
                 @"Removed View once %@",
                 PSGByUse(@"select a photo in an encrypted chat"),
                 @[@[@"LSMediaPickerViewController", @"_viewOnceToggleButton", @"i"],
@@ -234,14 +271,15 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
 
             PSGOption(@"Chat list", @"Hide stories tray", PRMKeyHideStoriesTray,
                 @[@"PSGInbox.x", @"PSGScreens.x", @"PRMSuppress.m"],
-                @[[@"suppressed " stringByAppendingString:PRMKeyHideStoriesTray]],
+                PSGOnePath(@[[@"suppressed " stringByAppendingString:PRMKeyHideStoriesTray]]),
                 @"Removed the stories tray %@",
                 PSGByScreen(@[PSGScreenChats], @"No stories tray in the chat list"),
                 @[@[@"MSGThreadListDataSource", @"inboxRows", @"m"]]),
             PSGOption(@"Chat list", @"Hide “Notifications are off”", PRMKeyHideNotificationsOff,
                 @[@"PSGInbox.x", @"PSGScreens.x", @"PRMSuppress.m"],
-                @[[@"suppressed " stringByAppendingString:PRMKeyHideNotificationsOff],
-                  @"notifications off tab"],
+                @[PSGPath(@"chat list", @[
+                      [@"suppressed " stringByAppendingString:PRMKeyHideNotificationsOff]]),
+                  PSGPath(@"Notifications tab", @[@"notifications off tab"])],
                 @"Removed the line %@",
                 PSGByScreen(@[PSGScreenChats, PSGScreenNotifications], @"Messenger shows no such line now"),
                 @[@[@"MSGThreadListDataSource", @"inboxRows", @"m"],
@@ -249,8 +287,11 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[@"MSGJewelPushabilityBannerController", @"shouldShowBanner", @"m"]]),
             PSGOption(@"Chat list", @"Hide People you may know", PRMKeyHidePeopleYouMayKnow,
                 @[@"PSGInbox.x", @"PSGScreens.x", @"PRMSuppress.m"],
-                @[@"pymk show", @"pymk count", @"pymk models", @"pymk story", @"pymk sign in",
-                  @"pymk page", [@"suppressed " stringByAppendingString:PRMKeyHidePeopleYouMayKnow]],
+                @[PSGPath(@"chat list", @[@"pymk show", @"pymk count", @"pymk models",
+                      [@"suppressed " stringByAppendingString:PRMKeyHidePeopleYouMayKnow]]),
+                  PSGPath(@"stories", @[@"pymk story"]),
+                  PSGPath(@"sign-in", @[@"pymk sign in"]),
+                  PSGPath(@"suggestions page", @[@"pymk page"])],
                 @"Removed suggestions %@",
                 PSGByScreen(@[PSGScreenChats], @"No suggestions in the chat list"),
                 @[@[@"MSGThreadListDataSource", @"shouldShowThreadlistEndPYMK", @"m"],
@@ -263,7 +304,7 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[@"MSGPeopleYouMayKnowUIUserScopedPlugin", peoplePage, @"m"]]),
             PSGOption(@"Chat list", @"Hide friend suggestions", PRMKeyHidePymkInNotifications,
                 @[@"PSGInbox.x"],
-                @[@"notif pymk count", @"notif pymk jewels", @"notif pymk convert"],
+                PSGOnePath(@[@"notif pymk count", @"notif pymk jewels", @"notif pymk convert"]),
                 @"Removed suggestions %@",
                 PSGByScreen(@[PSGScreenNotifications], @"No suggestions in Notifications"),
                 @[@[@"MSGJewelNotificationDataManager", @"peopleYouMayKnowSuggestionJewels", @"m"],
@@ -274,7 +315,8 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
 
             PSGOption(@"Stories", @"Hide reply bar", PRMKeyHideStoryReplyBar,
                 @[@"PSGStories.x"],
-                @[@"story reply bar", @"story composer"],
+                @[PSGPath(@"reply bar", @[@"story reply bar"]),
+                  PSGPath(@"full composer", @[@"story composer"])],
                 @"Removed the reply bar %@",
                 PSGByUse(@"open a story"),
                 @[@[@"LSStoryBucketViewController", @"_addReplyBarViewController", @"m"],
@@ -283,21 +325,23 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                     @"isFullComposerEnabledWithMailbox:", @"c"]]),
             PSGOption(@"Stories", @"Start with sound", PRMKeyStorySound,
                 @[@"PSGStories.x"],
-                @[@"story sound"],
+                PSGOnePath(@[@"story sound"]),
                 @"Unmuted a story %@",
                 PSGByUse(@"open a video story"),
                 @[@[@"LSStoryBucketViewController", @"shouldDefaultVideoToMute", @"m"]]),
 
             PSGOption(@"Media", @"Unlock media actions", PRMKeyUnlockMedia,
                 @[@"PSGMedia.x", @"PSGVideo.x", @"PSGOpenChat.m"],
-                @[@"canSaveMedia", @"canShareMedia", @"canForwardMedia", @"canCopyMedia",
-                  @"canEditMedia", @"canReplyMedia", @"canGetInfo", @"canLiveText",
-                  @"canAddToStory", @"canAddToAlbum", @"canShareSheet", @"open chat",
-                  @"menu canShare", @"menu canForward", @"menu canCopy", @"video canSave",
-                  @"video canShare", @"video canForward", @"video canCopy", @"video canEdit",
-                  @"video canReply", @"video canGetInfo", @"video canLiveText",
-                  @"video canAddToStory", @"video canAddToAlbum", @"video canShareSheet",
-                  @"forward media"],
+                @[PSGPath(@"viewer", @[@"canSaveMedia", @"canShareMedia", @"canForwardMedia",
+                      @"canCopyMedia", @"canEditMedia", @"canReplyMedia", @"canGetInfo", @"canLiveText",
+                      @"canAddToStory", @"canAddToAlbum", @"canShareSheet"]),
+                  PSGPath(@"video", @[@"video canSave", @"video canShare", @"video canForward",
+                      @"video canCopy", @"video canEdit", @"video canReply", @"video canGetInfo",
+                      @"video canLiveText", @"video canAddToStory", @"video canAddToAlbum",
+                      @"video canShareSheet"]),
+                  PSGPath(@"menu", @[@"menu canShare", @"menu canForward", @"menu canCopy"]),
+                  PSGPath(@"open chat", @[@"open chat"]),
+                  PSGPath(@"forwarding", @[@"forward media"])],
                 @"Opened a locked action %@",
                 PSGByScreen(@[PSGScreenPhoto, PSGScreenVideo], @"Nothing was locked on the photo"),
                 [PSGGates(@"LSMediaViewController", @[@"canSaveMedia", @"canShareMedia",
@@ -330,7 +374,10 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                     @[@"LSMediaVideoViewController", @"_mediaId", @"i"]]]]]),
             PSGOption(@"Media", @"Save button", PRMKeySaveButton,
                 @[@"PSGSave.x", @"PSGMedia.x"],
-                @[@"save media", @"save photo", @"save video", @"save profile"],
+                @[PSGPathOn(PSGScreenPhoto, @"photo", @[@"save photo"]),
+                  PSGPathOn(PSGScreenVideo, @"video", @[@"save video"]),
+                  PSGPathOn(PSGScreenProfile, @"profile photo", @[@"save profile"]),
+                  PSGPath(@"saving", @[@"save media"])],
                 @"Placed or used the button %@",
                 PSGByScreen(@[PSGScreenProfile], @"The profile photo did not load"),
                 @[@[@"LSMediaPhotoViewController", @"_networkImageView", @"i"],
@@ -343,8 +390,12 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[page, @"_installedRightBarButtonItemsSignature", @"i"]]),
             PSGOption(@"Media", @"Reveal covered photos", PRMKeyRevealCensored,
                 @[@"PSGMedia.x", @"PSGVideo.x", @"PSGRebind.m"],
-                @[@"photo censored", @"censored", @"video censored", @"chat blur", @"chat blur tap",
-                  @"sensitive check"],
+                @[PSGPath(@"photo", @[@"photo censored"]),
+                  PSGPath(@"viewer", @[@"censored"]),
+                  PSGPath(@"video", @[@"video censored"]),
+                  PSGPath(@"blur in a chat", @[@"chat blur"]),
+                  PSGPath(@"tap to see", @[@"chat blur tap"]),
+                  PSGPath(@"sensitive photo check", @[@"sensitive check"])],
                 @"Kept photos uncovered %@",
                 PSGByUse(@"open a covered photo"),
                 @[@[@"LSMediaPhotoViewController", @"isContentCensored", @"m"],
@@ -358,7 +409,9 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[@"MBAMailbox", @"userSafetySettingsService", @"m"]]),
             PSGOption(@"Media", @"Replay View once", PRMKeyViewOnce,
                 @[@"PSGMedia.x"],
-                @[@"view once", @"view once bucket", @"view once viewer"],
+                @[PSGPath(@"photo", @[@"view once"]),
+                  PSGPath(@"viewer", @[@"view once bucket"]),
+                  PSGPath(@"older viewer", @[@"view once viewer"])],
                 @"Kept a View once photo %@",
                 PSGByUse(@"open a View once photo"),
                 @[@[@"LSMediaViewController", @"markViewOnceMessageAsOpened:", @"m"],
@@ -370,7 +423,9 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                     @"_updateSeenStatusStoreForCurrentMedia", @"m"]]),
             PSGOption(@"Media", @"Loop videos", PRMKeyLoopVideos,
                 @[@"PSGVideo.x"],
-                @[@"video playDidEnd", @"video appeared", @"video loop setting"],
+                @[PSGPathOn(PSGScreenVideo, @"opening", @[@"video appeared"]),
+                  PSGPath(@"end", @[@"video playDidEnd"]),
+                  PSGPath(@"loop setting", @[@"video loop setting"])],
                 @"Set a video to loop %@",
                 PSGByScreen(@[PSGScreenVideo], @"The video did not start"),
                 @[@[@"LSMediaVideoViewController", @"playDidEnd", @"m"],
@@ -378,13 +433,13 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[@"LSMediaViewerVideoSettings", @"isAutoLoopEnabledForMailbox:config:", @"c"]]),
             PSGOption(@"Media", @"Start videos with sound", PRMKeySoundOnOpen,
                 @[@"PSGPlayback.x"],
-                @[@"sound on open"],
+                PSGOnePath(@[@"sound on open"]),
                 @"Unmuted a video %@",
                 PSGByScreen(@[PSGScreenVideo], @"The video had its sound on already"),
                 @[@[@"LSThreadMediaViewerContentController", @"isAudioMuted", @"m"]]),
             PSGOption(@"Media", @"Speed up videos", PRMKeySpeed,
                 @[@"PSGPlayback.x"],
-                @[@"speed"],
+                PSGOnePath(@[@"speed"]),
                 @"Sped up a video %@",
                 PSGByScreen(@[PSGScreenVideo], @"The video did not start"),
                 @[@[@"LSVideoPlayerView", @"setState:", @"m"],
@@ -396,10 +451,11 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
 
             PSGOption(@"Meta AI", @"Hide Meta AI in search", PRMKeyHideMetaAI,
                 @[@"PSGSearchBar.x"],
-                @[@"search ask", @"search left icon", @"search right icon", @"search voice icon",
-                  @"search snippet", @"search prompts", @"search typeahead", @"search bots",
-                  @"search bot results", @"search button", @"search local bots",
-                  @"search suggested bots"],
+                @[PSGPath(@"icons", @[@"search ask", @"search left icon", @"search right icon",
+                      @"search voice icon", @"search button"]),
+                  PSGPath(@"suggestions", @[@"search snippet", @"search prompts", @"search typeahead",
+                      @"search suggested bots"]),
+                  PSGPath(@"results", @[@"search bots", @"search bot results", @"search local bots"])],
                 @"Refused Meta AI in search %@",
                 PSGByScreen(@[PSGScreenSearch], @"No Meta AI in your search"),
                 [[PSGGates(@"MSGUniversalSearchMobileConfigManager", searchGates)
@@ -417,7 +473,7 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                     @"shouldShowVoiceModeEntrypointWithMailbox:", @"c"]]]),
             PSGOption(@"Meta AI", @"Hide Meta AI button", PRMKeyHideMetaAIButton,
                 @[@"PSGScreens.x", @"PSGInbox.x", @"PRMSuppress.m", @"PSGTabBar.x"],
-                @[[@"suppressed " stringByAppendingString:PRMKeyHideMetaAIButton]],
+                PSGOnePath(@[[@"suppressed " stringByAppendingString:PRMKeyHideMetaAIButton]]),
                 @"Removed the button %@",
                 PSGByScreen(@[PSGScreenChats], @"No Meta AI button in the chat list"),
                 @[@[@"MSGMetaAIFAB.MSGMetaAIFABViewController", @"", @"k"],
@@ -427,7 +483,9 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                     @"c"]]),
             PSGOption(@"Meta AI", @"Hide Meta AI in media menu", PRMKeyHideMetaAIMedia,
                 @[@"PSGMedia.x"],
-                @[@"meta ai media", @"meta ai describe", @"meta ai edit"],
+                @[PSGPath(@"open chat", @[@"meta ai media"]),
+                  PSGPath(@"description", @[@"meta ai describe"]),
+                  PSGPath(@"editing", @[@"meta ai edit"])],
                 @"Removed Meta AI %@",
                 PSGByScreen(@[PSGScreenPhoto], @"No Meta AI offered on the photo"),
                 @[@[@"LSThreadMediaViewerBucketViewController", @"canOpenMetaAIChat", @"m"],
@@ -436,7 +494,7 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
 
             PSGOption(@"Tab bar", @"Liquid Glass", PRMKeyGlassTabBar,
                 @[@"PSGTabBar.x"],
-                @[@"native tab bar"],
+                PSGOnePath(@[@"native tab bar"]),
                 @"Swapped in the glass tab bar",
                 PSGByScreen(@[PSGScreenChats], @"The tab bar was not on screen"),
                 @[@[tabBar, @"items", @"m"], @[tabBar, @"viewForItem:", @"m"],
@@ -444,7 +502,7 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[tabButton, @"iconImageView", @"i"], @[tabButton, @"avatarView", @"i"]]),
             PSGOption(@"Tab bar", @"Unread badge", PRMKeyUnreadCount,
                 @[@"PSGTabBar.x"],
-                @[@"tab count"],
+                PSGOnePath(@[@"tab count"]),
                 @"Marked a tab as unread %@",
                 PSGByScreen(@[PSGScreenChats], @"Nothing unread to show"),
                 @[@[@"MDSTabBarItem", @"setProps:", @"m"], @[tabButton, @"badgeView", @"i"],
@@ -459,12 +517,13 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
     NSMutableArray *all = [options mutableCopy];
     for (NSArray<NSString *> *tab in PSGTabs()) {
         [all addObject:PSGOption(@"Hidden tabs", tab[0], tab[2], @[@"PSGTabBar.x"],
-                                 @[[kPSGTabProof stringByAppendingString:tab[2]]], @"Removed the tab",
+                                 PSGOnePath(@[[kPSGTabProof stringByAppendingString:tab[2]]]), @"Removed the tab",
                                  PSGByScreen(@[PSGScreenChats], @"The tab was not in the bar"), tabNeeds)];
     }
 
     // No switch turns this one off: it is the way into these settings.
-    [all addObject:PSGOption(@"Tools", @"Settings button", @"", @[@"PSGEntry.x"], @[@"settings button"],
+    [all addObject:PSGOption(@"Tools", @"Settings button", @"", @[@"PSGEntry.x"],
+                             PSGOnePath(@[@"settings button"]),
                              @"Placed the button %@",
                              PSGByScreen(@[PSGScreenSettings], @"Messenger's settings did not open"),
                              @[@[@"MSGSettingsViewController", @"", @"k"]])];
@@ -509,6 +568,42 @@ static NSArray<NSString *> *PSGMissingRequirements(NSArray<NSArray<NSString *> *
 
 static BOOL PSGIsProven(NSDictionary *option) {
     return PSGProofCount(PSGProofActed, option[@"proofs"]) + PSGProofCount(PSGProofReady, option[@"proofs"]) > 0;
+}
+
+// Whether Messenger came through that place, with the option on or off.
+static BOOL PSGIsReached(NSDictionary *path) {
+    return PSGProofCount(PSGProofAsked, path[@"proofs"]) + PSGProofCount(PSGProofReady, path[@"proofs"])
+         + PSGProofCount(PSGProofActed, path[@"proofs"]) > 0;
+}
+
+// The names of an option's places not seen yet: all of them, or those that one
+// screen always brings.
+static NSArray<NSString *> *PSGPathsLeft(NSDictionary *option, NSString *screen) {
+    NSMutableArray<NSString *> *left = [NSMutableArray array];
+    for (NSDictionary *path in option[@"paths"]) {
+        if (screen != nil && ![path[@"screen"] isEqualToString:screen]) continue;
+        if (!PSGIsReached(path)) [left addObject:path[@"name"]];
+    }
+    return left;
+}
+
+// "paths 1/2, not seen yet: video".
+static NSString *PSGPathsNote(NSUInteger total, NSArray<NSString *> *left) {
+    NSString *seen = [NSString stringWithFormat:@"paths %lu/%lu", (unsigned long)(total - left.count),
+                                                (unsigned long)total];
+    if (left.count == 0) return seen;
+    return [seen stringByAppendingFormat:@", not seen yet: %@", [left componentsJoinedByString:@", "]];
+}
+
+// A place the check did not meet on the screen that always brings it, nil when
+// there is none.
+static NSString *PSGPathMissed(NSDictionary *option) {
+    for (NSDictionary *path in option[@"paths"]) {
+        NSString *screen = path[@"screen"];
+        if (screen == nil || ![PSGProofScreen(screen) isEqualToString:@""] || PSGIsReached(path)) continue;
+        return [NSString stringWithFormat:@"Shown: %@. Path not reached: %@", screen, path[@"name"]];
+    }
+    return nil;
 }
 
 // Why an option has no proof yet, from what the check met on its screens.
@@ -559,9 +654,16 @@ NSArray<PSGCheckResult *> *PSGCheckResults(void) {
         result.title = option[@"title"];
         result.state = key.length == 0 ? @"Always on" : [PRMPrefs isEnabled:key] ? @"On" : @"Off";
         result.evidence = PSGEvidence(option);
+        NSUInteger places = [option[@"paths"] count];
+        if (places > 1) {
+            NSArray<NSString *> *left = PSGPathsLeft(option, nil);
+            result.paths = PSGPathsNote(places, left);
+            result.pathsSeen = places - left.count;
+        }
 
         NSArray<NSString *> *missing = PSGMissingRequirements(option[@"needs"]);
         NSString *failure = PSGProofFailure(option[@"proofs"]);
+        NSString *missed = PSGPathMissed(option);
         NSUInteger bareTabs = [key isEqualToString:PRMKeyGlassTabBar] ? PSGTabsWithoutIcon() : 0;
         if (missing.count > 0) {
             result.verdict = PSGVerdictBroken;
@@ -572,6 +674,9 @@ NSArray<PSGCheckResult *> *PSGCheckResults(void) {
         } else if (bareTabs > 0) {
             result.verdict = PSGVerdictBroken;
             result.detail = [NSString stringWithFormat:@"Tabs without an icon: %lu", (unsigned long)bareTabs];
+        } else if (missed != nil) {
+            result.verdict = PSGVerdictNotTested;
+            result.detail = missed;
         } else if (PSGIsProven(option)) {
             result.verdict = PSGVerdictWorking;
             result.detail = PSGStillToSee(option);
@@ -593,7 +698,13 @@ NSUInteger PSGCheckCount(NSArray<PSGCheckResult *> *results, PSGVerdict verdict)
 NSArray<NSString *> *PSGCheckOwed(NSString *screen) {
     NSMutableArray<NSString *> *owed = [NSMutableArray array];
     for (NSDictionary *option in PSGOptions()) {
-        if ([option[@"screens"] containsObject:screen] && !PSGIsProven(option)) [owed addObject:option[@"title"]];
+        NSString *title = option[@"title"];
+        NSArray<NSString *> *left = PSGPathsLeft(option, screen);
+        if ([option[@"screens"] containsObject:screen] && !PSGIsProven(option)) {
+            [owed addObject:title];
+        } else if (left.count > 0) {
+            [owed addObject:[NSString stringWithFormat:@"%@ (%@)", title, [left componentsJoinedByString:@", "]]];
+        }
     }
     return owed;
 }
@@ -650,6 +761,7 @@ NSString *PSGCheckReport(void) {
         [text appendFormat:@"%@ %@ \u00b7 %@", PSGMark(result.verdict), result.title, result.state];
         if (result.detail.length > 0) [text appendFormat:@" \u00b7 %@", result.detail];
         if (result.evidence.length > 0) [text appendFormat:@" \u00b7 %@", result.evidence];
+        if (result.paths != nil) [text appendFormat:@" \u00b7 %@", result.paths];
         [text appendString:@"\n"];
     }
 

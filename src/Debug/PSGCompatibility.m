@@ -280,6 +280,13 @@ static NSString *PSGVerdictName(PSGVerdict verdict) {
     return section == (NSInteger)_sections.count - 1 ? [self note] : nil;
 }
 
+// The line under an option's name. One not tested yet also says which of its paths
+// were seen, once there is one.
+static NSString *PSGLineFor(PSGCheckResult *result) {
+    if (result.verdict != PSGVerdictNotTested || result.pathsSeen == 0) return result.detail;
+    return [NSString stringWithFormat:@"%@ \u00b7 %@", result.detail, result.paths];
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     PSGCheckResult *result = [self resultsIn:indexPath.section][(NSUInteger)indexPath.row];
@@ -289,7 +296,7 @@ static NSString *PSGVerdictName(PSGVerdict verdict) {
     UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration];
     content.text = result.title;
     content.textProperties.font = [UIFont systemFontOfSize:16.0];
-    content.secondaryText = result.detail;
+    content.secondaryText = PSGLineFor(result);
     content.secondaryTextProperties.font = [UIFont systemFontOfSize:13.0];
     content.secondaryTextProperties.color = result.verdict == PSGVerdictBroken ? [UIColor systemRedColor]
                                                                                : [UIColor secondaryLabelColor];
