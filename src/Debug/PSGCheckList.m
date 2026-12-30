@@ -1,4 +1,5 @@
 #import "PSGCheckList.h"
+#import "PSGBarProbe.h"
 
 #if PRIMESENGER_DEBUG
 
@@ -784,6 +785,7 @@ NSString *PSGCheckReport(void) {
 
     [text appendFormat:@"\n--- last check ---\n%@\n", [PSGProofJournal() componentsJoinedByString:@"\n"]];
     [text appendFormat:@"\n--- counts ---\n%@", PSGProofCountsText()];
+    [text appendString:PSGBarProbeText()];
     NSString *log = [PRMDebug logText];
     if (log.length > 0) [text appendFormat:@"\n--- log ---\n%@\n", log];
     return text;
