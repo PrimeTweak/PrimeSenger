@@ -101,7 +101,6 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
         NSString *hdPreference = @"_TtC21MSGStickyHDPreference21MSGStickyHDPreference";
         NSString *page = @"LSThreadMediaViewerBucketViewController";
         NSString *tabButton = @"_TtC15MDSModernTabBar21MDSModernTabBarButton";
-        NSString *tabController = @"_TtC25MDSModernTabBarController25MDSModernTabBarController";
         NSString *searchSettings =
             @"_TtC37MSGUniversalSearchSwiftConfigProvider37MSGUniversalSearchSwiftConfigProvider";
         NSArray *searchGates = @[@"isAIPromptsEnabled", @"isMetaAITypeaheadSearchEnabled",
@@ -513,17 +512,18 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
             PSGOption(@"Tab bar", @"Liquid Glass", PRMKeyGlassTabBar,
                 @[@"PSGTabBar.x"],
                 @[PSGPath(@"tab bar", @[@"native tab bar"]),
-                  PSGPathSeen(@"closing a screen", @[], @[@"tab bar return"])],
+                  PSGPathSeen(@"between screens", @[], @[@"tab bar picture"])],
                 @"Swapped in the glass tab bar",
                 PSGByScreen(@[PSGScreenChats], @"The tab bar was not on screen"),
                 @[@[tabBar, @"items", @"m"], @[tabBar, @"viewForItem:", @"m"],
                   @[tabButton, @"setSelected:", @"m"], @[tabButton, @"item", @"i"],
                   @[tabButton, @"iconImageView", @"i"], @[tabButton, @"avatarView", @"i"],
-                  @[tabController, @"navigationControllerWillShowViewController:", @"m"],
-                  @[tabController, @"tabBar", @"m"],
-                  @[@"MDSNavigationController", @"_navigationTransitionAnimator", @"i"],
-                  @[@"MDSPushTransitionAnimator", @"operation", @"m"],
-                  @[@"MDSPushTransitionAnimator", @"_tabbarSnapshotView", @"i"]]),
+                  @[@"MDSPushTransitionAnimator", @"animateTransition:", @"m"],
+                  @[@"MDSPushTransitionAnimator", @"interruptibleAnimatorForTransition:", @"m"],
+                  @[@"MDSPushTransitionAnimator", @"startInteractiveTransition:", @"m"],
+                  @[@"MDSPushTransitionAnimator", @"_tabbarSnapshotView", @"i"],
+                  @[@"UIViewController", @"mds_tabBarController", @"m"],
+                  @[@"_TtC25MDSModernTabBarController25MDSModernTabBarController", @"tabBar", @"m"]]),
             PSGOption(@"Tab bar", @"Unread badge", PRMKeyUnreadCount,
                 @[@"PSGTabBar.x"],
                 PSGOnePath(@[@"tab count"]),

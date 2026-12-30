@@ -9,8 +9,6 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 
-static const NSInteger kPSGNativeBarTag = 0x50534703;
-
 // Marks what the tweak hid, so nothing Messenger hid by itself is ever shown.
 static const void *kPSGHiddenByTweak = &kPSGHiddenByTweak;
 static const void *kPSGBarDelegate = &kPSGBarDelegate;
@@ -180,21 +178,11 @@ NSUInteger PSGTabsWithoutIcon(void) {
     return bare;
 }
 
-// Keeps the glass bar on the tab Messenger moved to.
-static void PSGFollowSelection(UIView *button) {
-    UITabBarItem *item = PSGIvar(button, "item");
-    for (UIView *view = button.superview; view != nil; view = view.superview) {
-        UITabBar *native = (UITabBar *)[view viewWithTag:kPSGNativeBarTag];
-        if (native == nil) continue;
-        if ([native.items containsObject:item]) native.selectedItem = item;
-        return;
-    }
-}
-
 #pragma mark - Taps on the glass bar
 
 @interface PSGTabBarBridge : NSObject <UITabBarDelegate>
 @property (nonatomic, weak) UIView *host;
+@property (nonatomic, strong) UITabBar *bar;
 @end
 
 @implementation PSGTabBarBridge
@@ -211,6 +199,23 @@ static void PSGFollowSelection(UIView *button) {
 @end
 
 #pragma mark - The glass bar
+
+// The glass bar made for one of Messenger's, even while it shows elsewhere.
+static UITabBar *PSGGlassBar(UIView *host) {
+    PSGTabBarBridge *bridge = objc_getAssociatedObject(host, kPSGBarDelegate);
+    return bridge.bar;
+}
+
+// Keeps the glass bar on the tab Messenger moved to.
+static void PSGFollowSelection(UIView *button) {
+    UITabBarItem *item = PSGIvar(button, "item");
+    for (UIView *view = button.superview; view != nil; view = view.superview) {
+        UITabBar *native = PSGGlassBar(view);
+        if (native == nil) continue;
+        if ([native.items containsObject:item]) native.selectedItem = item;
+        return;
+    }
+}
 
 // Hides what Messenger draws in its own bar, or brings it back.
 static void PSGHideOwnBar(UIView *host, UIView *glass, BOOL hidden) {
@@ -265,8 +270,16 @@ static void PSGTryNativeBar(UIView *host) {
     if (dressed > 0 && dressed == items.count) [PRMDebug noteReady:@"native tab bar"];
 }
 
+// Back in Messenger's bar, as soon as that one shows again.
+static void PSGReturnGlassBar(UIView *host) {
+    UITabBar *native = PSGGlassBar(host);
+    if (native == nil || host.hidden || native.superview == host) return;
+    native.frame = host.bounds;
+    [host addSubview:native];
+}
+
 static void PSGApplyNativeBar(UIView *host) {
-    UITabBar *native = (UITabBar *)[host viewWithTag:kPSGNativeBarTag];
+    UITabBar *native = PSGGlassBar(host);
     BOOL wanted = [PRMPrefs isEnabled:PRMKeyGlassTabBar];
 
     if (!wanted) {
@@ -287,17 +300,18 @@ static void PSGApplyNativeBar(UIView *host) {
         bridge.host = host;
 
         native = [[UITabBar alloc] initWithFrame:host.bounds];
-        native.tag = kPSGNativeBarTag;
         native.delegate = bridge;
         native.autoresizingMask = UIViewAutoresizingFlexibleWidth |
                                   UIViewAutoresizingFlexibleHeight;
         [host addSubview:native];
 
+        bridge.bar = native;
         objc_setAssociatedObject(host, kPSGBarDelegate, bridge,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [PRMDebug noteAction:@"native tab bar"];
     }
 
+    PSGReturnGlassBar(host);
     native.frame = host.bounds;
     for (UITabBarItem *item in items) PSGDressTab(PSGButtonFor(host, item));
     if (![native.items isEqualToArray:items]) native.items = items;
@@ -309,28 +323,29 @@ static void PSGApplyNativeBar(UIView *host) {
 
     PSGHideOwnBar(host, native, YES);
     host.backgroundColor = [UIColor clearColor];
-    [host bringSubviewToFront:native];
+    if (native.superview == host) [host bringSubviewToFront:native];
 }
 
-// While a screen closes, Messenger hides its bar behind a picture cut from the whole
-// screen as it was when that screen opened: over the side menu, a plain white band.
-// The glass bar takes the place of the picture, under the screen that leaves.
-static void PSGShowBarOverPicture(UIView *host, id animator) {
-    if (![animator respondsToSelector:@selector(operation)]) return;
-    NSInteger operation = ((NSInteger (*)(id, SEL))objc_msgSend)(animator, @selector(operation));
-    if (operation != UINavigationControllerOperationPop) return;
+// While a screen opens or closes, Messenger hides its bar and shows a picture in its
+// place, cut from the whole screen as it was when that screen opened. Over the side
+// menu, that is a plain white band. The glass bar goes there instead of the picture.
+static void PSGReplaceBarPicture(id animator, id<UIViewControllerContextTransitioning> context) {
+    UIView *place = PSGIvar(animator, "_tabbarSnapshotView");
+    if (![place isKindOfClass:[UIView class]] || place.superview == nil) return;
+    UIViewController *leaving = [context viewControllerForKey:UITransitionContextFromViewControllerKey];
+    UIView *host = PSGValue(PSGValue(leaving, @selector(mds_tabBarController)), @selector(tabBar));
+    if (![host isKindOfClass:objc_getClass("_TtC15MDSModernTabBar15MDSModernTabBar")]) return;
 
-    UIView *picture = PSGIvar(animator, "_tabbarSnapshotView");
-    if (![picture isKindOfClass:[UIView class]] || picture.superview == nil) return;
-    if (picture.superview != host.superview) return;
-
-    [PRMDebug noteHook:@"tab bar return"];
-    BOOL glass = [host viewWithTag:kPSGNativeBarTag] != nil;
+    [PRMDebug noteHook:@"tab bar picture"];
+    PSGApplyNativeBar(host);
+    UITabBar *native = PSGGlassBar(host);
     [UIView performWithoutAnimation:^{
-        picture.hidden = glass;
-        if (!glass) return;
-        [picture.superview insertSubview:host aboveSubview:picture];
-        host.hidden = NO;
+        for (UIView *picture in place.subviews) if (picture != native) picture.hidden = native != nil;
+        place.clipsToBounds = native == nil;
+        if (native == nil || native.superview == place) return;
+        native.frame = place.bounds;
+        [place addSubview:native];
+        [PRMDebug noteAction:@"tab bar picture"];
     }];
 }
 
@@ -375,7 +390,7 @@ static void PSGSpreadTabs(UIView *host, NSArray<UIView *> *shown, NSArray<UIView
     PSGApplyNativeBar(host);
 
     // Without the glass bar, the tabs are hidden in Messenger's own.
-    if ([host viewWithTag:kPSGNativeBarTag] != nil) return;
+    if (PSGGlassBar(host) != nil) return;
 
     NSMutableArray<UIView *> *hidden = [NSMutableArray array];
     NSMutableArray<UIView *> *shown = [NSMutableArray array];
@@ -422,11 +437,23 @@ static void PSGSpreadTabs(UIView *host, NSArray<UIView *> *shown, NSArray<UIView
     PSGSpreadTabs(host, shown, [hidden arrayByAddingObjectsFromArray:shown]);
 }
 
+// Messenger shows its bar again once the animation is over, or puts it back at once
+// when there is none.
+- (void)setHidden:(BOOL)hidden {
+    %orig;
+    PSGReturnGlassBar((UIView *)self);
+}
+
+- (void)didMoveToWindow {
+    %orig;
+    PSGReturnGlassBar((UIView *)self);
+}
+
 // Messenger lets a finger slide along its bar and opens the nearest tab, even
 // a hidden one, or one under the glass bar that no longer lines up with it.
 - (void)didPress:(id)gesture {
     UIView *host = (UIView *)self;
-    if ([host viewWithTag:kPSGNativeBarTag] != nil || PSGHoldsHiddenTab(host)) return;
+    if (PSGGlassBar(host) != nil || PSGHoldsHiddenTab(host)) return;
     %orig;
 }
 
@@ -435,7 +462,7 @@ static void PSGSpreadTabs(UIView *host, NSArray<UIView *> *shown, NSArray<UIView
     %orig;
     UIView *host = (UIView *)self;
     dispatch_async(dispatch_get_main_queue(), ^{
-        UITabBar *native = (UITabBar *)[host viewWithTag:kPSGNativeBarTag];
+        UITabBar *native = PSGGlassBar(host);
         UITabBarItem *selected = PSGHostSelection(host);
         if (native != nil && selected != nil) native.selectedItem = selected;
     });
@@ -443,17 +470,24 @@ static void PSGSpreadTabs(UIView *host, NSArray<UIView *> *shown, NSArray<UIView
 
 %end
 
-// Messenger puts its bar back here, for the length of the animation.
-%hook _TtC25MDSModernTabBarController25MDSModernTabBarController
+// Messenger's own animation between two screens. Any of these three can be the one
+// that puts the picture up.
+%hook MDSPushTransitionAnimator
 
-- (void)navigationControllerWillShowViewController:(NSNotification *)notification {
+- (void)animateTransition:(id<UIViewControllerContextTransitioning>)context {
     %orig;
-    UINavigationController *navigation = notification.object;
-    if (![navigation isKindOfClass:[UINavigationController class]]) return;
-    UIView *host = PSGValue(self, @selector(tabBar));
-    [navigation.transitionCoordinator animateAlongsideTransition:^(__unused id context) {
-        PSGShowBarOverPicture(host, PSGIvar(navigation, "_navigationTransitionAnimator"));
-    } completion:nil];
+    PSGReplaceBarPicture(self, context);
+}
+
+- (id)interruptibleAnimatorForTransition:(id<UIViewControllerContextTransitioning>)context {
+    id animator = %orig;
+    PSGReplaceBarPicture(self, context);
+    return animator;
+}
+
+- (void)startInteractiveTransition:(id<UIViewControllerContextTransitioning>)context {
+    %orig;
+    PSGReplaceBarPicture(self, context);
 }
 
 %end
