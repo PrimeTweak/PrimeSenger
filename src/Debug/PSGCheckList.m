@@ -1,5 +1,4 @@
 #import "PSGCheckList.h"
-#import "PSGBarProbe.h"
 
 #if PRIMESENGER_DEBUG
 
@@ -102,6 +101,7 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
         NSString *hdPreference = @"_TtC21MSGStickyHDPreference21MSGStickyHDPreference";
         NSString *page = @"LSThreadMediaViewerBucketViewController";
         NSString *tabButton = @"_TtC15MDSModernTabBar21MDSModernTabBarButton";
+        NSString *tabController = @"_TtC25MDSModernTabBarController25MDSModernTabBarController";
         NSString *searchSettings =
             @"_TtC37MSGUniversalSearchSwiftConfigProvider37MSGUniversalSearchSwiftConfigProvider";
         NSArray *searchGates = @[@"isAIPromptsEnabled", @"isMetaAITypeaheadSearchEnabled",
@@ -512,12 +512,18 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
 
             PSGOption(@"Tab bar", @"Liquid Glass", PRMKeyGlassTabBar,
                 @[@"PSGTabBar.x"],
-                PSGOnePath(@[@"native tab bar"]),
+                @[PSGPath(@"tab bar", @[@"native tab bar"]),
+                  PSGPathSeen(@"closing a screen", @[], @[@"tab bar return"])],
                 @"Swapped in the glass tab bar",
                 PSGByScreen(@[PSGScreenChats], @"The tab bar was not on screen"),
                 @[@[tabBar, @"items", @"m"], @[tabBar, @"viewForItem:", @"m"],
                   @[tabButton, @"setSelected:", @"m"], @[tabButton, @"item", @"i"],
-                  @[tabButton, @"iconImageView", @"i"], @[tabButton, @"avatarView", @"i"]]),
+                  @[tabButton, @"iconImageView", @"i"], @[tabButton, @"avatarView", @"i"],
+                  @[tabController, @"navigationControllerWillShowViewController:", @"m"],
+                  @[tabController, @"tabBar", @"m"],
+                  @[@"MDSNavigationController", @"_navigationTransitionAnimator", @"i"],
+                  @[@"MDSPushTransitionAnimator", @"operation", @"m"],
+                  @[@"MDSPushTransitionAnimator", @"_tabbarSnapshotView", @"i"]]),
             PSGOption(@"Tab bar", @"Unread badge", PRMKeyUnreadCount,
                 @[@"PSGTabBar.x"],
                 PSGOnePath(@[@"tab count"]),
@@ -785,7 +791,6 @@ NSString *PSGCheckReport(void) {
 
     [text appendFormat:@"\n--- last check ---\n%@\n", [PSGProofJournal() componentsJoinedByString:@"\n"]];
     [text appendFormat:@"\n--- counts ---\n%@", PSGProofCountsText()];
-    [text appendString:PSGBarProbeText()];
     NSString *log = [PRMDebug logText];
     if (log.length > 0) [text appendFormat:@"\n--- log ---\n%@\n", log];
     return text;

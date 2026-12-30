@@ -312,6 +312,28 @@ static void PSGApplyNativeBar(UIView *host) {
     [host bringSubviewToFront:native];
 }
 
+// While a screen closes, Messenger hides its bar behind a picture cut from the whole
+// screen as it was when that screen opened: over the side menu, a plain white band.
+// The glass bar takes the place of the picture, under the screen that leaves.
+static void PSGShowBarOverPicture(UIView *host, id animator) {
+    if (![animator respondsToSelector:@selector(operation)]) return;
+    NSInteger operation = ((NSInteger (*)(id, SEL))objc_msgSend)(animator, @selector(operation));
+    if (operation != UINavigationControllerOperationPop) return;
+
+    UIView *picture = PSGIvar(animator, "_tabbarSnapshotView");
+    if (![picture isKindOfClass:[UIView class]] || picture.superview == nil) return;
+    if (picture.superview != host.superview) return;
+
+    [PRMDebug noteHook:@"tab bar return"];
+    BOOL glass = [host viewWithTag:kPSGNativeBarTag] != nil;
+    [UIView performWithoutAnimation:^{
+        picture.hidden = glass;
+        if (!glass) return;
+        [picture.superview insertSubview:host aboveSubview:picture];
+        host.hidden = NO;
+    }];
+}
+
 #pragma mark - Messenger's own bar
 
 static BOOL PSGHoldsHiddenTab(UIView *host) {
@@ -417,6 +439,21 @@ static void PSGSpreadTabs(UIView *host, NSArray<UIView *> *shown, NSArray<UIView
         UITabBarItem *selected = PSGHostSelection(host);
         if (native != nil && selected != nil) native.selectedItem = selected;
     });
+}
+
+%end
+
+// Messenger puts its bar back here, for the length of the animation.
+%hook _TtC25MDSModernTabBarController25MDSModernTabBarController
+
+- (void)navigationControllerWillShowViewController:(NSNotification *)notification {
+    %orig;
+    UINavigationController *navigation = notification.object;
+    if (![navigation isKindOfClass:[UINavigationController class]]) return;
+    UIView *host = PSGValue(self, @selector(tabBar));
+    [navigation.transitionCoordinator animateAlongsideTransition:^(__unused id context) {
+        PSGShowBarOverPicture(host, PSGIvar(navigation, "_navigationTransitionAnimator"));
+    } completion:nil];
 }
 
 %end
