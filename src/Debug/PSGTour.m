@@ -9,6 +9,7 @@
 #import "PSGProofs.h"
 #import "PSGReadReceipts.h"
 #import "PSGRuntime.h"
+#import "PSGToast.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -60,12 +61,18 @@ static BOOL PSGTell(id owner, SEL action) {
 #pragma mark - What is on screen
 
 static UIWindow *gCover = nil;
+static PSGToast *gToast = nil;
+
+// The windows of the check itself, which are no screen of Messenger.
+static BOOL PSGIsCheckWindow(UIWindow *window) {
+    return window == gCover || window == gToast.window;
+}
 
 static UIWindow *PSGMainWindow(void) {
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
         if (![scene isKindOfClass:[UIWindowScene class]]) continue;
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            if (window.isKeyWindow && window != gCover) return window;
+            if (window.isKeyWindow && !PSGIsCheckWindow(window)) return window;
         }
     }
     return nil;
@@ -81,7 +88,9 @@ static UIView *PSGFindView(BOOL (^fits)(UIView *view)) {
     NSMutableArray<UIView *> *queue = [NSMutableArray array];
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
         if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-        for (UIWindow *window in ((UIWindowScene *)scene).windows) if (window != gCover) [queue addObject:window];
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if (!PSGIsCheckWindow(window)) [queue addObject:window];
+        }
     }
     for (NSUInteger index = 0; index < queue.count; index++) {
         if (fits(queue[index])) return queue[index];
@@ -223,27 +232,7 @@ static NSInteger PSGTourSeconds(NSUInteger screens) {
     return MAX((NSInteger)round((double)screens * kPSGSecondsPerScreen / 5.0) * 5, 5);
 }
 
-#pragma mark - Messenger's own message
-
-static UIColor *PSGShade(UIColor *light, UIColor *dark) {
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return traits.userInterfaceStyle == UIUserInterfaceStyleDark ? dark : light;
-    }];
-}
-
-static CGFloat PSGWidth(NSString *text, UIFont *font) {
-    return ceil([text sizeWithAttributes:@{NSFontAttributeName: font}].width);
-}
-
-// Out of sight over the top of the screen, its shadow included.
-static CGAffineTransform PSGAbove(UIView *pill) {
-    return CGAffineTransformMakeTranslation(0.0, -pill.center.y - pill.bounds.size.height / 2.0 - 14.0);
-}
-
-static void PSGSlide(dispatch_block_t move, void (^done)(BOOL finished)) {
-    [UIView animateWithDuration:0.8 delay:0.0 usingSpringWithDamping:1.0 initialSpringVelocity:0.0
-                        options:UIViewAnimationOptionAllowUserInteraction animations:move completion:done];
-}
+#pragma mark - The tour
 
 @interface PSGTourStep : NSObject
 @property (nonatomic, copy) NSString *screen;
@@ -273,8 +262,6 @@ static void PSGSlide(dispatch_block_t move, void (^done)(BOOL finished)) {
     NSUInteger _generation;
     NSDate *_started;
     NSMutableArray<NSString *> *_journal;
-    UIView *_pill;
-    UILabel *_line;
     // The chats already read, in the order of the list, and the one now open.
     NSArray *_chats;
     NSUInteger _chat;
@@ -317,86 +304,36 @@ static void PSGSlide(dispatch_block_t move, void (^done)(BOOL finished)) {
     [self after:kPSGPoll do:^{ [self wait:longest - kPSGPoll until:ready then:next]; }];
 }
 
-// Drawn as Messenger draws its own message at the top of the screen: same pill,
-// same text, same button, and it slides in the same way.
+// Keeps the touches from Messenger, under its own toast, which tells what is being
+// checked and stops it. Without that toast nothing is covered, as nothing could stop it.
 - (void)showCover {
-    UIWindowScene *scene = PSGMainWindow().windowScene;
-    if (scene == nil) return;
-    gCover = [[PSGTourWindow alloc] initWithWindowScene:scene];
-    gCover.windowLevel = UIWindowLevelAlert + 1.0;
-    gCover.backgroundColor = [UIColor clearColor];
-
-    UILabel *title = [[UILabel alloc] init];
-    title.text = @"Checking options";
-    title.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
-    _line = [[UILabel alloc] init];
-    _line.font = [UIFont systemFontOfSize:14.0];
-    _line.text = @" ";
-    UIStackView *words = [[UIStackView alloc] initWithArrangedSubviews:@[title, _line]];
-    words.axis = UILayoutConstraintAxisVertical;
-    words.spacing = 3.0;
-
-    UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
-    [cancel setTitle:@"Cancel" forState:UIControlStateNormal];
-    cancel.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
-    cancel.tintColor = [UIColor labelColor];
-    cancel.backgroundColor = PSGShade([UIColor colorWithWhite:0.0 alpha:0.04], [UIColor colorWithWhite:1.0 alpha:0.19]);
-    cancel.layer.cornerRadius = 16.0;
-    [cancel addTarget:self action:@selector(cancelTapped) forControlEvents:UIControlEventTouchUpInside];
-
-    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[words, cancel]];
-    row.alignment = UIStackViewAlignmentCenter;
-    row.spacing = 11.0;
-    row.translatesAutoresizingMaskIntoConstraints = NO;
-
-    _pill = [[UIView alloc] init];
-    _pill.backgroundColor = PSGShade([UIColor whiteColor], [UIColor colorWithWhite:48.0 / 255.0 alpha:1.0]);
-    _pill.layer.cornerRadius = 26.0;
-    _pill.layer.shadowColor = [UIColor blackColor].CGColor;
-    _pill.layer.shadowOpacity = 0.08;
-    _pill.layer.shadowRadius = 14.0;
-    _pill.layer.shadowOffset = CGSizeMake(0.0, 4.0);
-    _pill.translatesAutoresizingMaskIntoConstraints = NO;
-    [_pill addSubview:row];
-    [gCover addSubview:_pill];
-
-    // As wide as its longest line from the start, so it keeps still between screens.
-    CGFloat widest = 0.0;
-    for (NSUInteger index = 0; index < _steps.count; index++) {
-        widest = MAX(widest, PSGWidth([self lineAt:index], _line.font));
+    UIWindow *window = PSGMainWindow();
+    if (window.windowScene == nil) return;
+    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+    for (NSUInteger index = 0; index < _steps.count; index++) [texts addObject:[self textAt:index]];
+    gToast = [[PSGToast alloc] initWithTexts:texts button:@"Cancel" handler:^{ [self cancelTapped]; }];
+    if (gToast == nil) {
+        [_journal addObject:@"Messenger's toast was not found, so the check ran without it"];
+        return;
     }
-    [NSLayoutConstraint activateConstraints:@[
-        [_pill.centerXAnchor constraintEqualToAnchor:gCover.centerXAnchor],
-        [_pill.topAnchor constraintEqualToAnchor:gCover.safeAreaLayoutGuide.topAnchor constant:8.0],
-        [_pill.leadingAnchor constraintGreaterThanOrEqualToAnchor:gCover.leadingAnchor constant:16.0],
-        [row.topAnchor constraintEqualToAnchor:_pill.topAnchor constant:10.0],
-        [row.bottomAnchor constraintEqualToAnchor:_pill.bottomAnchor constant:-10.0],
-        [row.leadingAnchor constraintEqualToAnchor:_pill.leadingAnchor constant:20.0],
-        [row.trailingAnchor constraintEqualToAnchor:_pill.trailingAnchor constant:-10.0],
-        [_line.widthAnchor constraintGreaterThanOrEqualToConstant:widest],
-        [cancel.widthAnchor constraintEqualToConstant:PSGWidth(@"Cancel", cancel.titleLabel.font) + 24.0],
-        [cancel.heightAnchor constraintEqualToConstant:32.0],
-    ]];
+    gCover = [[PSGTourWindow alloc] initWithWindowScene:window.windowScene];
+    // Just under the window Messenger draws its toasts in.
+    gCover.windowLevel = UIWindowLevelStatusBar - 21.0;
+    gCover.backgroundColor = [UIColor clearColor];
     gCover.hidden = NO;
-    [gCover layoutIfNeeded];
-    UIView *pill = _pill;
-    pill.transform = PSGAbove(pill);
-    PSGSlide(^{ pill.transform = CGAffineTransformIdentity; }, nil);
+    [gToast showIn:window];
 }
 
 - (void)hideCover {
-    UIWindow *cover = gCover;
-    UIView *pill = _pill;
+    gCover.hidden = YES;
     gCover = nil;
-    _pill = nil;
-    _line = nil;
-    cover.userInteractionEnabled = NO;
-    PSGSlide(^{ pill.transform = PSGAbove(pill); }, ^(BOOL finished) { cover.hidden = YES; });
+    [gToast close];
+    gToast = nil;
 }
 
-- (NSString *)lineAt:(NSUInteger)index {
-    return [NSString stringWithFormat:@"%@ \u00b7 %lu of %lu", _steps[index].label, (unsigned long)index + 1,
-                                      (unsigned long)_steps.count];
+- (NSString *)textAt:(NSUInteger)index {
+    return [NSString stringWithFormat:@"Checking options\n%@ \u00b7 %lu of %lu", _steps[index].label,
+                                      (unsigned long)index + 1, (unsigned long)_steps.count];
 }
 
 #pragma mark - Home
@@ -835,7 +772,7 @@ static BOOL PSGSeesPhotos(void) {
         return;
     }
     PSGTourStep *step = _steps[_index];
-    _line.text = [self lineAt:_index];
+    gToast.text = [self textAt:_index];
     [[NSUserDefaults standardUserDefaults] setObject:step.screen forKey:kPSGStepKey];
     _started = [NSDate date];
     PSGProofStage(step.stages);
