@@ -44,12 +44,18 @@ static NSDictionary *PSGByUse(NSString *how) {
 // One place where an option acts, with the names it records under there. The report
 // counts the places Messenger came through and names the others.
 static NSDictionary *PSGPath(NSString *name, NSArray<NSString *> *proofs) {
-    return @{@"name": name, @"proofs": proofs};
+    return @{@"name": name, @"proofs": proofs, @"marks": proofs};
+}
+
+// The same, with marks that only tell Messenger came through: the place is seen, and
+// the option is not proven.
+static NSDictionary *PSGPathSeen(NSString *name, NSArray<NSString *> *proofs, NSArray<NSString *> *marks) {
+    return @{@"name": name, @"proofs": proofs, @"marks": [proofs arrayByAddingObjectsFromArray:marks]};
 }
 
 // A place that one of the check's screens always brings.
 static NSDictionary *PSGPathOn(NSString *screen, NSString *name, NSArray<NSString *> *proofs) {
-    return @{@"name": name, @"proofs": proofs, @"screen": screen};
+    return @{@"name": name, @"proofs": proofs, @"marks": proofs, @"screen": screen};
 }
 
 // For an option that acts in one place, which needs no name.
@@ -63,9 +69,13 @@ static NSDictionary *PSGOption(NSString *section, NSString *title, NSString *key
                                NSArray<NSString *> *files, NSArray<NSDictionary *> *paths, NSString *done,
                                NSDictionary *seen, NSArray<NSArray<NSString *> *> *needs) {
     NSMutableArray<NSString *> *proofs = [NSMutableArray array];
-    for (NSDictionary *path in paths) [proofs addObjectsFromArray:path[@"proofs"]];
+    NSMutableArray<NSString *> *marks = [NSMutableArray array];
+    for (NSDictionary *path in paths) {
+        [proofs addObjectsFromArray:path[@"proofs"]];
+        [marks addObjectsFromArray:path[@"marks"]];
+    }
     NSMutableDictionary *option = [@{@"section": section, @"title": title, @"key": key, @"files": files,
-                                     @"paths": paths, @"proofs": proofs, @"done": done,
+                                     @"paths": paths, @"proofs": proofs, @"marks": marks, @"done": done,
                                      @"needs": needs} mutableCopy];
     [option addEntriesFromDictionary:seen];
     return option;
@@ -105,10 +115,11 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                 @[@"PSGAnonymity.x", @"PSGReadReceipts.m", @"PSGReceiptGate.x", @"PSGSeenGates.m",
                   @"PSGThreadBar.x", @"PSGRebind.m"],
                 @[PSGPath(@"opening a chat", @[@"read receipt", @"receipt on show"]),
-                  PSGPath(@"receipt sent", @[@"receipt stopped"]),
+                  PSGPathSeen(@"receipt sent", @[@"receipt stopped"], @[@"receipt sent"]),
+                  PSGPathSeen(@"encrypted chats", @[], @[@"mpe read receipts"]),
                   PSGPath(@"message sent", @[@"send mark read"]),
-                  PSGPath(@"reply", @[@"read on reply"]),
-                  PSGPath(@"reaction", @[@"read on reaction"])],
+                  PSGPathSeen(@"reply", @[], @[@"read on reply"]),
+                  PSGPathSeen(@"reaction", @[], @[@"read on reaction"])],
                 @"Held back a read receipt %@",
                 PSGByUse(@"open a chat with unread messages"),
                 @[@[@"MSGMessageListViewController", @"_notifyObserversDidSetAsRead:", @"m"],
@@ -138,6 +149,7 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
             PSGOption(@"Privacy", @"Hide typing indicator", PRMKeyHideTypingIndicator,
                 @[@"PSGAnonymity.x", @"PSGQuickReply.x"],
                 @[PSGPath(@"chat", @[@"typing"]),
+                  PSGPathSeen(@"encrypted chats", @[], @[@"mpe typing"]),
                   PSGPath(@"quick reply", @[@"typing quick reply"])],
                 @"Kept the typing dots back %@",
                 PSGByUse(@"type in a chat, then erase it"),
@@ -150,7 +162,8 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                 @[@"PSGAnonymity.x", @"PSGSeenGates.m", @"PSGRebind.m"],
                 @[PSGPath(@"story", @[@"story seen"]),
                   PSGPath(@"story through the mailbox", @[@"story seen mailbox"]),
-                  PSGPath(@"Quicksnap", @[@"quicksnap seen"])],
+                  PSGPath(@"Quicksnap", @[@"quicksnap seen"]),
+                  PSGPathSeen(@"Stories tab", @[], @[@"stories badge"])],
                 @"Stopped a story view %@",
                 PSGByUse(@"watch a story"),
                 [PSGGates(@"MSGStoryBucketsDataManager", @[
@@ -187,7 +200,8 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
             PSGOption(@"Chats", @"Mute bell", PRMKeySilencedChats,
                 @[@"PSGThreadBar.x", @"PSGNotifications.x", @"PSGSilence.m"],
                 @[PSGPath(@"bell", @[@"silence bell"]),
-                  PSGPath(@"incoming message", @[@"silence"])],
+                  PSGPath(@"incoming message", @[@"silence"]),
+                  PSGPathSeen(@"message in the background", @[], @[@"silence local"])],
                 @"Showed the bell or silenced a message %@",
                 PSGByScreen(@[PSGScreenChat], @"No place for the bell in that chat"),
                 @[@[@"LSNotificationHandler",
@@ -287,8 +301,8 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   @[@"MSGJewelPushabilityBannerController", @"shouldShowBanner", @"m"]]),
             PSGOption(@"Chat list", @"Hide People you may know", PRMKeyHidePeopleYouMayKnow,
                 @[@"PSGInbox.x", @"PSGScreens.x", @"PRMSuppress.m"],
-                @[PSGPath(@"chat list", @[@"pymk show", @"pymk count", @"pymk models",
-                      [@"suppressed " stringByAppendingString:PRMKeyHidePeopleYouMayKnow]]),
+                @[PSGPathSeen(@"chat list", @[@"pymk show", @"pymk count", @"pymk models",
+                      [@"suppressed " stringByAppendingString:PRMKeyHidePeopleYouMayKnow]], @[@"pymk hidden"]),
                   PSGPath(@"stories", @[@"pymk story"]),
                   PSGPath(@"sign-in", @[@"pymk sign in"]),
                   PSGPath(@"suggestions page", @[@"pymk page"])],
@@ -395,7 +409,8 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                   PSGPath(@"video", @[@"video censored"]),
                   PSGPath(@"blur in a chat", @[@"chat blur"]),
                   PSGPath(@"tap to see", @[@"chat blur tap"]),
-                  PSGPath(@"sensitive photo check", @[@"sensitive check"])],
+                  PSGPath(@"sensitive photo check", @[@"sensitive check"]),
+                  PSGPathSeen(@"direct check", @[], @[@"direct check"])],
                 @"Kept photos uncovered %@",
                 PSGByUse(@"open a covered photo"),
                 @[@[@"LSMediaPhotoViewController", @"isContentCensored", @"m"],
@@ -473,7 +488,9 @@ static NSArray<NSDictionary *> *PSGOptions(void) {
                     @"shouldShowVoiceModeEntrypointWithMailbox:", @"c"]]]),
             PSGOption(@"Meta AI", @"Hide Meta AI button", PRMKeyHideMetaAIButton,
                 @[@"PSGScreens.x", @"PSGInbox.x", @"PRMSuppress.m", @"PSGTabBar.x"],
-                PSGOnePath(@[[@"suppressed " stringByAppendingString:PRMKeyHideMetaAIButton]]),
+                @[PSGPath(@"chat list", @[
+                      [@"suppressed " stringByAppendingString:PRMKeyHideMetaAIButton]]),
+                  PSGPathSeen(@"tab bar", @[], @[@"meta ai seat"])],
                 @"Removed the button %@",
                 PSGByScreen(@[PSGScreenChats], @"No Meta AI button in the chat list"),
                 @[@[@"MSGMetaAIFAB.MSGMetaAIFABViewController", @"", @"k"],
@@ -572,8 +589,8 @@ static BOOL PSGIsProven(NSDictionary *option) {
 
 // Whether Messenger came through that place, with the option on or off.
 static BOOL PSGIsReached(NSDictionary *path) {
-    return PSGProofCount(PSGProofAsked, path[@"proofs"]) + PSGProofCount(PSGProofReady, path[@"proofs"])
-         + PSGProofCount(PSGProofActed, path[@"proofs"]) > 0;
+    return PSGProofCount(PSGProofAsked, path[@"marks"]) + PSGProofCount(PSGProofReady, path[@"marks"])
+         + PSGProofCount(PSGProofActed, path[@"marks"]) > 0;
 }
 
 // The names of an option's places not seen yet: all of them, or those that one
@@ -716,7 +733,7 @@ void PSGCheckArm(void) {
 
     NSMutableSet<NSString *> *stale = [NSMutableSet set];
     for (NSDictionary *option in PSGOptions()) {
-        if (PSGProofSourcesChanged(option[@"files"])) [stale addObjectsFromArray:option[@"proofs"]];
+        if (PSGProofSourcesChanged(option[@"files"])) [stale addObjectsFromArray:option[@"marks"]];
     }
     if (stale.count == 0) return;
     // The account's own tabs are not known this early, so all go together.

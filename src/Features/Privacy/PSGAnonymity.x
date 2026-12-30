@@ -3,11 +3,26 @@
 
 #import "PRMPrefs.h"
 #import "PRMDebug.h"
+#import "PSGMedia.h"
 #import "PSGReadReceipts.h"
 #import "PSGRuntime.h"
 #import <objc/message.h>
+#import <objc/runtime.h>
 
 #pragma mark - Read receipts
+
+static const char kPSGRaisedKey;
+
+static BOOL PSGIsUnread(id list) {
+    return PSGAskQuietly(PSGValue(list, @selector(threadModel)), @selector(isUnread));
+}
+
+// Whether the option alone keeps the receipt of an unread chat: the flag is up, and
+// it was down before the option raised it.
+static BOOL PSGHoldsReceipt(id list) {
+    BOOL *off = PSGSlot(list, "_disableReadReceipts");
+    return off != NULL && *off && objc_getAssociatedObject(list, &kPSGRaisedKey) != nil && PSGIsUnread(list);
+}
 
 %hook MSGMessageListViewController
 
@@ -25,7 +40,19 @@
     %orig;
     BOOL wanted = [PRMPrefs isEnabled:PRMKeyReadAnonymously];
     [PSGReadReceipts setLiveController:wanted ? self : nil];
-    if (wanted) [PSGReadReceipts setFlag:YES on:self];
+    if (!wanted) return;
+    BOOL *off = PSGSlot(self, "_disableReadReceipts");
+    if (off != NULL && !*off) {
+        objc_setAssociatedObject(self, &kPSGRaisedKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [PSGReadReceipts setFlag:YES on:self];
+}
+
+// Messenger sends the receipt of an unread chat here, unless the flag is up.
+- (void)viewDidAppear:(BOOL)animated {
+    [PRMDebug noteHook:@"read receipt"];
+    if (PSGHoldsReceipt(self)) [PRMDebug noteAction:@"read receipt"];
+    %orig;
 }
 
 %end
@@ -34,12 +61,16 @@
 // them on again as it opens, and sends one right then; told beforehand that they
 // are on, it has nothing to send.
 static void PSGSettlePreviewReceipt(id intent) {
-    id options = PSGIvar(PSGValue(intent, @selector(threadViewController)), "_viewOptions");
+    id chat = PSGValue(intent, @selector(threadViewController));
+    id options = PSGIvar(chat, "_viewOptions");
     SEL read = @selector(disableReadReceipts);
     SEL write = @selector(setDisableReadReceipts:);
     if (![options respondsToSelector:read] || ![options respondsToSelector:write]) return;
     if (!((BOOL (*)(id, SEL))objc_msgSend)(options, read)) return;
-    if (!PRMActs(PRMKeyReadAnonymously, @"receipt on show")) return;
+    // A chat with nothing unread has no receipt to hold back.
+    BOOL held = PSGIsUnread([PSGReadReceipts messageListIn:chat])
+        ? PRMActs(PRMKeyReadAnonymously, @"receipt on show") : [PRMPrefs isEnabled:PRMKeyReadAnonymously];
+    if (!held) return;
     ((void (*)(id, SEL, BOOL))objc_msgSend)(options, write, NO);
 }
 

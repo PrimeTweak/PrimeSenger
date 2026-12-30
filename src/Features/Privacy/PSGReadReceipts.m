@@ -83,8 +83,9 @@ static id PSGListIn(UIViewController *root, NSInteger depth) {
         ((void (*)(id, SEL, BOOL))objc_msgSend)(target, appeared, NO);
         asked = YES;
     }
+    // Only when neither of the two above has told Messenger yet.
     SEL notify = @selector(_notifyObserversDidSetAsRead:);
-    if ([target respondsToSelector:notify]) {
+    if (gGateOpen && [target respondsToSelector:notify]) {
         ((void (*)(id, SEL, BOOL))objc_msgSend)(target, notify, YES);
         asked = YES;
     }

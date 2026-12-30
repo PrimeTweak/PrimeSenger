@@ -450,6 +450,7 @@ static void PSGSpreadTabs(UIView *host, NSArray<UIView *> *shown, NSArray<UIView
           canShowMuseFABInline:(id)canShow
             matchesFloatingNav:(id)matches
                    makeMuseFAB:(id)make {
+    [PRMDebug noteHook:@"meta ai seat"];
     if ([PRMPrefs isEnabled:PRMKeyHideMetaAIButton]) return nil;
     return %orig;
 }

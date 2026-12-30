@@ -265,8 +265,9 @@ static BOOL PSGMakesSafetyCheck(uintptr_t caller) {
 
 - (id)userSafetySettingsService {
     uintptr_t caller = (uintptr_t)__builtin_return_address(0);
-    if ([PRMPrefs isEnabled:PRMKeyRevealCensored] && PSGMakesSafetyCheck(caller)) return nil;
-    return %orig;
+    if (!PSGMakesSafetyCheck(caller)) return %orig;
+    [PRMDebug noteHook:@"direct check"];
+    return [PRMPrefs isEnabled:PRMKeyRevealCensored] ? nil : %orig;
 }
 
 %end
